@@ -1,0 +1,81 @@
+name: build-windows-amd64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Setup MSYS2 toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-tools
+
+      - name: Setup vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git C:\vcpkg
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Install tesseract and leptonica
+        run: |
+          C:\vcpkg\vcpkg.exe install tesseract:x64-windows
+
+      - name: Create MinGW import libraries for vcpkg DLLs
+        run: |
+          $mingwBin = "C:\msys64\mingw64\bin"
+          $vcpkgBin = "C:\vcpkg\installed\x64-windows\bin"
+          $vcpkgLib = "C:\vcpkg\installed\x64-windows\lib"
+          $dlls = Get-ChildItem $vcpkgBin -Filter *.dll
+          foreach ($dll in $dlls) {
+            if ($dll.Name -notmatch "^(tesseract|leptonica)") {
+              continue
+            }
+            & "$mingwBin\gendef.exe" $dll.FullName
+            $def = Join-Path $PWD.Path ($dll.BaseName + ".def")
+            $lib = Join-Path $vcpkgLib ("lib" + $dll.BaseName + ".a")
+            & "$mingwBin\dlltool.exe" -d $def -l $lib -D $dll.Name
+            Remove-Item $def -Force
+          }
+
+      - name: Build executable
+        env:
+          CGO_ENABLED: "1"
+          CC: C:\msys64\mingw64\bin\gcc.exe
+          CGO_CFLAGS: -IC:\vcpkg\installed\x64-windows\include
+          CGO_LDFLAGS: -LC:\vcpkg\installed\x64-windows\lib
+        run: |
+          $env:Path = "C:\msys64\mingw64\bin;C:\vcpkg\installed\x64-windows\bin;$env:Path"
+          New-Item -ItemType Directory -Force -Path dist\windows-amd64\tessdata | Out-Null
+          go build -o dist\windows-amd64\ocr-rename.exe .
+
+      - name: Bundle Tesseract runtime
+        run: |
+          Copy-Item C:\vcpkg\installed\x64-windows\bin\*.dll dist\windows-amd64\
+          Invoke-WebRequest -Uri https://github.com/tesseract-ocr/tessdata/raw/main/eng.traineddata -OutFile dist\windows-amd64\tessdata\eng.traineddata
+          Compress-Archive -Path dist\windows-amd64\* -DestinationPath dist\ocr-rename-windows-amd64.zip -Force
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocr-rename-windows-amd64
+          path: |
+            dist/windows-amd64
+            dist/ocr-rename-windows-amd64.zip
