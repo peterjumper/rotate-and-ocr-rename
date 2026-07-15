@@ -41,11 +41,11 @@ jobs:
       - name: Build executable
         env:
           CGO_ENABLED: "1"
-          CC: C:\msys64\mingw64\bin\gcc.exe
+          CC: C:\mingw64\bin\gcc.exe
           CGO_CFLAGS: -IC:\vcpkg\installed\x64-mingw-dynamic\include
           CGO_LDFLAGS: -LC:\vcpkg\installed\x64-mingw-dynamic\lib
         run: |
-          $env:Path = "C:\msys64\mingw64\bin;C:\vcpkg\installed\x64-mingw-dynamic\bin;$env:Path"
+          $env:Path = "C:\mingw64\bin;C:\vcpkg\installed\x64-mingw-dynamic\bin;$env:Path"
           New-Item -ItemType Directory -Force -Path dist\windows-amd64\tessdata | Out-Null
           go build -o dist\windows-amd64\ocr-rename.exe .
 
